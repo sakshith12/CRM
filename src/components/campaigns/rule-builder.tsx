@@ -130,7 +130,7 @@ const RuleGroupComponent = ({ control, path, errors, level = 0 }: { control: Con
 export const RuleBuilder = ({ control, errors }: RuleBuilderProps) => {
   return (
     <div className="space-y-4">
-      <RuleGroupComponent control={control} path="audienceRules" errors={errors} />
+      <RuleGroupComponent control={control} path="audience_rules" errors={errors} />
     </div>
   );
 };

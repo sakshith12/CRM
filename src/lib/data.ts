@@ -1,4 +1,4 @@
-'use client';
+import { supabase } from './supabaseClient';
 
 export interface Rule {
   id: string;
@@ -17,75 +17,68 @@ export interface Campaign {
   id: string;
   name: string;
   objective: string;
-  audienceRules: RuleGroup;
+  audience_rules: RuleGroup;
   message: string;
-  audienceSize: number;
+  audience_size: number;
   sent: number;
   delivered: number;
   failed: number;
-  createdAt: string;
+  created_at: string;
 }
 
-const CAMPAIGNS_STORAGE_KEY = 'xeno-crm-campaigns';
-
-const initialCampaigns: Campaign[] = [
-  {
-    id: '1',
-    name: 'Diwali Dhamaka Offer',
-    objective: 'Boost sales during the Diwali festival period.',
-    audienceRules: {
-      id: 'root',
-      condition: 'AND',
-      rules: [
-        { id: '1', field: 'spend', operator: '>', value: '5000' },
-        { id: '2', field: 'visits', operator: '>', value: '3' },
-      ],
-    },
-    message: 'Hi {name}, celebrate Diwali with us! Get 20% off on your next purchase. Use code: DIWALI20',
-    audienceSize: 1284,
-    sent: 1284,
-    delivered: 1140,
-    failed: 144,
-    createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: '2',
-    name: 'Win-back Inactive Users',
-    objective: 'Re-engage users who have not made a purchase in the last 3 months.',
-    audienceRules: {
-      id: 'root',
-      condition: 'AND',
-      rules: [{ id: '1', field: 'inactive_days', operator: '>', value: '90' }],
-    },
-    message: "Hi {name}, we miss you! Here's a special 15% off coupon just for you. Come back and shop with us.",
-    audienceSize: 850,
-    sent: 850,
-    delivered: 750,
-    failed: 100,
-    createdAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-  },
-];
-
-export const getCampaigns = (): Campaign[] => {
-  if (typeof window === 'undefined') {
+// Fetch campaigns from Supabase
+export async function getCampaigns(): Promise<Campaign[]> {
+  const { data, error } = await supabase
+    .from('campaigns')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) {
+    console.error('Error fetching campaigns:', error.message);
     return [];
   }
-  const data = localStorage.getItem(CAMPAIGNS_STORAGE_KEY);
-  if (!data) {
-    localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(initialCampaigns));
-    return initialCampaigns;
-  }
-  return JSON.parse(data);
-};
+  return data as Campaign[];
+}
 
-export const addCampaign = (campaign: Omit<Campaign, 'id' | 'createdAt'>) => {
-  if (typeof window === 'undefined') return;
-  const campaigns = getCampaigns();
-  const newCampaign: Campaign = {
-    ...campaign,
-    id: new Date().getTime().toString(),
-    createdAt: new Date().toISOString(),
-  };
-  const updatedCampaigns = [newCampaign, ...campaigns];
-  localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(updatedCampaigns));
-};
+// Add a new campaign to Supabase
+export async function addCampaign(campaign: Omit<Campaign, 'id' | 'created_at'>) {
+  const { error } = await supabase.from('campaigns').insert([
+    {
+      ...campaign,
+      created_at: new Date().toISOString(),
+    },
+  ]);
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+// Upsert Google user into customers table
+export async function upsertGoogleUser(user: { id?: string; name?: string | null; email?: string | null; image?: string | null }) {
+  if (!user.email) return;
+  const { error } = await supabase.from('customers').upsert([
+    {
+      email: user.email,
+      name: user.name,
+      phone: null,
+      // Add more fields as needed
+    },
+  ], { onConflict: 'email' });
+  if (error) {
+    console.error('Error upserting user:', error.message);
+  }
+}
+
+// Log a communication event
+export async function logCommunication(entry: {
+  campaign_id: string;
+  customer_id: string;
+  message: string;
+  status: string;
+  sent_at?: string;
+  delivery_receipt_at?: string;
+}) {
+  const { error } = await supabase.from('communication_log').insert([entry]);
+  if (error) {
+    console.error('Error logging communication:', error.message);
+  }
+}

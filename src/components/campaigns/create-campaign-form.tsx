@@ -17,7 +17,10 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { RuleBuilder } from './rule-builder';
-import { addCampaign } from '@/lib/data';
+import { addCampaign, logCommunication } from '@/lib/data';
+import { getCustomers } from '@/lib/customers';
+import { supabase } from '@/lib/supabaseClient';
+import { sendEmail } from '@/lib/email';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { Sparkles, Loader2, Send } from 'lucide-react';
@@ -35,7 +38,7 @@ const ruleSchema = z.object({
 export const campaignSchema = z.object({
   name: z.string().min(3, { message: 'Campaign name must be at least 3 characters.' }),
   objective: z.string().min(10, { message: 'Objective must be at least 10 characters.' }),
-  audienceRules: z.object({
+  audience_rules: z.object({
     id: z.string(),
     condition: z.enum(['AND', 'OR']),
     rules: z.array(ruleSchema),
@@ -55,7 +58,7 @@ export function CreateCampaignForm() {
     defaultValues: {
       name: '',
       objective: '',
-      audienceRules: {
+      audience_rules: {
         id: 'root',
         condition: 'AND',
         rules: [{ id: '1', field: 'spend', operator: '>', value: '10000' }],
@@ -64,13 +67,66 @@ export function CreateCampaignForm() {
     },
   });
 
-  function onSubmit(values: z.infer<typeof campaignSchema>) {
-    const audienceSize = Math.floor(Math.random() * (2000 - 500 + 1)) + 500; // Mock audience size
-    const sent = audienceSize;
-    const failed = Math.round(audienceSize * (Math.random() * 0.05 + 0.08)); // 8-13% failure rate
-    const delivered = sent - failed;
+  async function onSubmit(values: z.infer<typeof campaignSchema>) {
+    // Fetch all customers
+    const customers = await getCustomers();
+    let sent = 0;
+    let delivered = 0;
+    let failed = 0;
 
-    addCampaign({ ...values, audienceSize, sent, delivered, failed });
+    // Add campaign to DB first to get its id
+    const campaignData = { ...values, audience_size: customers.length, sent: 0, delivered: 0, failed: 0 };
+    const { data: campaignInsert, error } = await supabase
+      .from('campaigns')
+      .insert([{ ...campaignData, created_at: new Date().toISOString() }])
+      .select('id')
+      .single();
+    if (error || !campaignInsert) {
+      toast({
+        variant: 'destructive',
+        title: 'Error creating campaign',
+        description: error?.message || 'Unknown error',
+      });
+      return;
+    }
+    const campaign_id = campaignInsert.id;
+
+    // Now send and log communications
+    for (const customer of customers) {
+      sent++;
+
+      // Send email using Resend SDK
+      const emailResult = await sendEmail({
+        to: customer.email,
+        from: 'onboarding@resend.dev', // Resend's verified sender for testing
+        subject: `Campaign: ${values.name}`,
+        text: values.message,
+        html: `<p>${values.message}</p>`
+      });
+
+      const isDelivered = emailResult.success;
+      if (isDelivered) {
+        delivered++;
+      } else {
+        failed++;
+        console.error(`Email failed for ${customer.email}:`, emailResult.error);
+      }
+      
+      await logCommunication({
+        campaign_id,
+        customer_id: customer.id,
+        message: values.message,
+        status: isDelivered ? 'delivered' : 'failed',
+        sent_at: new Date().toISOString(),
+        delivery_receipt_at: isDelivered ? new Date().toISOString() : undefined,
+      });
+    }
+
+    // Update campaign with final sent/delivered/failed counts
+    await supabase
+      .from('campaigns')
+      .update({ sent, delivered, failed })
+      .eq('id', campaign_id);
 
     toast({
       title: 'Campaign Launched! 🚀',
@@ -154,7 +210,7 @@ export function CreateCampaignForm() {
               <CardContent>
                 <FormField
                   control={form.control}
-                  name="audienceRules"
+                  name="audience_rules"
                   render={() => (
                     <FormItem>
                       <FormControl>

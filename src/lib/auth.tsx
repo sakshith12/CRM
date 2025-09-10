@@ -1,7 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useEffect } from 'react';
+import { upsertGoogleUser } from './data';
 import { useSession, signIn, signOut } from 'next-auth/react';
 
 
@@ -29,6 +30,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = () => signIn('google', { callbackUrl: '/campaigns' });
   const logout = () => signOut();
+
+  useEffect(() => {
+    if (user && user.email) {
+      upsertGoogleUser(user);
+    }
+  }, [user]);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout }}>

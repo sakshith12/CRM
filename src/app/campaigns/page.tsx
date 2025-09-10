@@ -16,14 +16,20 @@ import {
 } from '@/components/ui/table';
 import type { Campaign } from '@/lib/data';
 import { getCampaigns } from '@/lib/data';
+// import { getCustomers, type Customer } from '@/lib/customers';
 import { PlusCircle } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 
 export default function CampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  
+
+
   useEffect(() => {
-    setCampaigns(getCampaigns());
+    async function fetchCampaigns() {
+      const data = await getCampaigns();
+      setCampaigns(data);
+    }
+    fetchCampaigns();
   }, []);
 
   return (
@@ -69,7 +75,7 @@ export default function CampaignsPage() {
                   return (
                     <TableRow key={campaign.id}>
                       <TableCell className="font-medium">{campaign.name}</TableCell>
-                      <TableCell className="text-right">{campaign.audienceSize.toLocaleString()}</TableCell>
+                      <TableCell className="text-right">{campaign.audience_size.toLocaleString()}</TableCell>
                       <TableCell className="text-right">{campaign.sent.toLocaleString()}</TableCell>
                       <TableCell className="text-right">{campaign.delivered.toLocaleString()}</TableCell>
                       <TableCell className="text-right text-destructive">{campaign.failed.toLocaleString()}</TableCell>
@@ -77,7 +83,7 @@ export default function CampaignsPage() {
                         <Badge variant={statusVariant === 'default' ? 'secondary' : 'destructive'}>{status}</Badge>
                       </TableCell>
                       <TableCell>
-                        {format(new Date(campaign.createdAt), 'PP')}
+                        {format(new Date(campaign.created_at), 'PP')}
                       </TableCell>
                     </TableRow>
                   );
@@ -93,6 +99,8 @@ export default function CampaignsPage() {
           </Table>
         </CardContent>
       </Card>
+
+
     </>
   );
 }
